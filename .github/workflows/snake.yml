@@ -1,0 +1,53 @@
+name: Generate contribution snake
+
+on:
+  schedule:
+    - cron: "0 3 * * *"   # daily, 03:00 UTC
+  workflow_dispatch:
+
+# Least privilege: only what is needed to push the generated files to the `output` branch.
+permissions:
+  contents: write
+
+concurrency:
+  group: snake
+  cancel-in-progress: true
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # actions/checkout v4.2.2, pinned by commit SHA
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: true
+
+      # Platane/snk v3.5.0, pinned by commit SHA
+      - name: Build snake SVGs
+        uses: Platane/snk/svg-only@d8f6715049803e982ee5ff501b6b9b7d5deeb09b
+        with:
+          github_user_name: ${{ github.repository_owner }}
+          outputs: |
+            dist/github-snake.svg?palette=github-light&color_snake=#0E7490
+            dist/github-snake-dark.svg?palette=github-dark&color_snake=#22D3EE
+
+      - name: Publish to the output branch
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          cp dist/github-snake.svg dist/github-snake-dark.svg "$tmp/"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin output >/dev/null 2>&1; then
+            git fetch --depth=1 origin output
+            git checkout -B output FETCH_HEAD
+          else
+            git checkout --orphan output
+            git rm -rf --quiet .
+          fi
+          cp "$tmp"/*.svg .
+          git add github-snake.svg github-snake-dark.svg
+          if git diff --cached --quiet; then echo "No change"; exit 0; fi
+          git commit -m "Update contribution snake"
+          git push origin output
